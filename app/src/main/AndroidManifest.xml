@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <application android:label="FileDevicer" android:icon="@drawable/ic_launcher" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false">
-        <provider android:name=".LocalFileProvider" android:authorities="com.ultramin.filemanager.files" android:exported="false" android:grantUriPermissions="true" />
+        <provider android:name=".LocalFileProvider" android:authorities="${applicationId}.files" android:exported="false" android:grantUriPermissions="true" />
         <activity android:name=".FolderActivity" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
