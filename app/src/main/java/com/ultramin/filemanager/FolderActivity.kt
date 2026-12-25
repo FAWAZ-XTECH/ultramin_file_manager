@@ -52,7 +52,7 @@ class FolderActivity : Activity() {
             setBackgroundColor(0xff101827.toInt()); setPadding(dp(16), dp(12), dp(16), dp(12))
         }
         setContentView(root)
-        root.addView(TextView(this).apply { text = "UltraMin • Folders"; textSize = 24f; setTextColor(0xff39b5ff.toInt()) })
+        root.addView(TextView(this).apply { text = "FileDevicer • Folders"; textSize = 24f; setTextColor(0xff39b5ff.toInt()) })
         root.addView(button("Choose folder") { choose() })
         val t = tree ?: return
         if (stack.isNotEmpty()) root.addView(button("Back") { stack.removeAt(stack.lastIndex); render() })
