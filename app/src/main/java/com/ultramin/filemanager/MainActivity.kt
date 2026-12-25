@@ -97,10 +97,25 @@ class MainActivity : Activity() {
         header.addView(label(if (selected.isEmpty()) "FileDevicer" else "${selected.size} selected", 27f, accent),
             LinearLayout.LayoutParams(0, dp(48), 1f))
         if (dir == null) {
-            root.addView(label("Storage permission required", 20f))
-            root.addView(label("Allow access to browse your files.", 16f, muted))
-            root.addView(action("Grant storage access") { permission() })
-            root.addView(action("Choose folder instead") { startActivity(Intent(this, FolderActivity::class.java)) }); return
+            val welcome = box().apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(20), dp(28), dp(20), dp(24))
+                background = rounded(panel, 22)
+            }
+            root.addView(welcome, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(32) })
+            welcome.addView(label("📂", 42f).apply { gravity = Gravity.CENTER })
+            welcome.addView(label("Storage access", 24f).apply {
+                gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(8))
+            })
+            welcome.addView(label("Allow FileDevicer to browse and manage files on your device.", 16f, muted).apply {
+                gravity = Gravity.CENTER
+            })
+            welcome.addView(action("Grant storage access") { permission() }.apply {
+                background = rounded(accent); setTextColor(bg); textSize = 16f
+            }, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(24) })
+            welcome.addView(action("Choose folder instead") { startActivity(Intent(this, FolderActivity::class.java)) },
+                LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(10) })
+            return
         }
         header.addView(action("⋮") { options() })
         if (selected.isNotEmpty()) {
