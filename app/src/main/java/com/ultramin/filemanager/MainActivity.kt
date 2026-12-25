@@ -94,7 +94,7 @@ class MainActivity : Activity() {
         setContentView(root)
         val header = box(false).apply { gravity = Gravity.CENTER_VERTICAL }
         root.addView(header)
-        header.addView(label(if (selected.isEmpty()) "UltraMin" else "${selected.size} selected", 27f, accent),
+        header.addView(label(if (selected.isEmpty()) "FileDevicer" else "${selected.size} selected", 27f, accent),
             LinearLayout.LayoutParams(0, dp(48), 1f))
         if (dir == null) {
             root.addView(label("Storage permission required", 20f))
