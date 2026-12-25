@@ -141,6 +141,11 @@ class MainActivity : Activity() {
                 "Delete" to { deleteSelected() },
                 "Details" to { details(selected.first()) }
             )
+            actionRow(
+                "ZIP" to { zipSelected() },
+                "Unzip" to { if (selected.size == 1) unzip(selected.first()) else toast("Select one ZIP") },
+                "Edit" to { if (selected.size == 1) editTextFile(selected.first()) else toast("Select one file") }
+            )
         } else {
             val nav = box(false); root.addView(nav)
             for (name in listOf("Files", "Images", "Videos", "Audio")) {
@@ -173,8 +178,13 @@ class MainActivity : Activity() {
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         items = box(); scroll.addView(items); populate()
         val bottom = box(false); root.addView(bottom)
-        if (clipboard.isNotEmpty()) bottom.addView(action("Paste here") { paste() }.apply { background = rounded(accent); setTextColor(bg) }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), dp(4), dp(3), dp(4)) })
-        if (category == "Files") bottom.addView(action("+ New folder") { newFolder() }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (category == "Files") {
+            bottom.gravity = Gravity.END
+            bottom.addView(action("+") { createMenu() }.apply {
+                background = rounded(accent, 28); setTextColor(bg); textSize = 30f
+                contentDescription = "Create and paste"
+            }, LinearLayout.LayoutParams(dp(56), dp(56)))
+        }
     }
     private fun mime(f: File) = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase(Locale.ROOT)) ?: "application/octet-stream"
     private fun matches(f: File): Boolean = when (category) {
@@ -235,6 +245,122 @@ class MainActivity : Activity() {
         else -> "$n B"
     }
     private fun toggle(f: File) { if (!selected.remove(f)) selected.add(f); render() }
+    private fun createMenu() {
+        val sheet = box().apply { background = rounded(panel, 22); setPadding(dp(16), dp(16), dp(16), dp(16)) }
+        val dialog = AlertDialog.Builder(this).setView(sheet).create()
+        sheet.addView(label("FileDevicer • Actions", 21f, accent))
+        fun item(name: String, run: () -> Unit) {
+            sheet.addView(action(name) { dialog.dismiss(); run() }.apply { gravity = Gravity.CENTER_VERTICAL; background = rounded(0xff26364c.toInt()) },
+                LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
+        }
+        item(if (clipboard.isEmpty()) "Paste • Clipboard empty" else "Paste here") { if (clipboard.isNotEmpty()) paste() else toast("Copy or cut an item first") }
+        item("New folder") { newFolder() }
+        item("New file") {
+            val d = dir
+            if (d != null) input("New text file", "Note.txt") { name ->
+                val file = File(d, name)
+                try {
+                    if (safe(file) != null && file.createNewFile()) { render(); editTextFile(file) }
+                    else toast("Cannot create file")
+                } catch (e: Exception) { toast("Cannot create file") }
+            }
+        }
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+    }
+    private fun editTextFile(f: File) {
+        if (!f.isFile || safe(f) == null || f.length() > 1000000 ||
+            f.extension.lowercase(Locale.ROOT) !in listOf("txt","md","json","csv","xml","html","css","js","kt","java","log","ini","yaml","yml","sh")) {
+            toast("Choose a supported text file under 1 MB"); return
+        }
+        val field = EditText(this).apply {
+            gravity = Gravity.TOP or Gravity.START; setTextColor(fg)
+            background = rounded(panel); setPadding(dp(16), dp(16), dp(16), dp(16))
+            minLines = 10; typeface = android.graphics.Typeface.MONOSPACE
+            try { setText(f.readText()) } catch (e: Exception) { toast("Cannot read file"); return }
+        }
+        val editor = box().apply { setPadding(dp(16), dp(12), dp(16), dp(12)) }
+        editor.addView(label("FileDevicer Editor", 22f, accent))
+        editor.addView(label(f.name, 14f, muted))
+        editor.addView(field)
+        AlertDialog.Builder(this).setView(editor).setNegativeButton("Close", null)
+            .setPositiveButton("Save") { _, _ ->
+                try { f.writeText(field.text.toString()); toast("Saved"); render() }
+                catch (e: Exception) { toast("Cannot save") }
+            }.show()
+    }
+    private fun zipSelected() {
+        val d = dir ?: return
+        val files = selected.toList()
+        input("Create ZIP", "Archive.zip") { name ->
+            val out = File(d, if (name.endsWith(".zip", true)) name else "$name.zip")
+            if (safe(out) == null || out.exists()) { toast("Archive already exists"); return@input }
+            Thread {
+                var created = false
+                try {
+                    if (!out.createNewFile()) throw java.io.IOException("Exists")
+                    created = true
+                    java.util.zip.ZipOutputStream(out.outputStream().buffered()).use { zip ->
+                        fun add(f: File, path: String) {
+                            if (safe(f) == null || f.canonicalFile == out.canonicalFile) return
+                            if (f.isDirectory) {
+                                zip.putNextEntry(java.util.zip.ZipEntry(path.trimEnd('/') + "/")); zip.closeEntry()
+                                f.listFiles()?.forEach { add(it, path.trimEnd('/') + "/" + it.name) }
+                            } else if (f.isFile) {
+                                zip.putNextEntry(java.util.zip.ZipEntry(path))
+                                f.inputStream().use { it.copyTo(zip) }; zip.closeEntry()
+                            }
+                        }
+                        files.forEach { add(it, it.name) }
+                    }
+                    runOnUiThread { selected.clear(); render(); toast("ZIP created") }
+                } catch (e: Exception) {
+                    if (created) out.delete()
+                    runOnUiThread { toast("ZIP creation failed") }
+                }
+            }.start()
+        }
+    }
+    private fun unzip(f: File) {
+        if (!f.isFile || !f.extension.equals("zip", true)) { toast("Select a ZIP file"); return }
+        val parent = dir ?: return
+        input("Extract ZIP to folder", f.nameWithoutExtension) { name ->
+            val dest = File(parent, name)
+            if (safe(dest) == null || !dest.mkdir()) { toast("Folder already exists or cannot create"); return@input }
+            Thread {
+                try {
+                    var total = 0L; var count = 0
+                    java.util.zip.ZipInputStream(f.inputStream().buffered()).use { zip ->
+                        val buf = ByteArray(8192)
+                        while (true) {
+                            val entry = zip.nextEntry ?: break
+                            if (++count > 10000) throw java.io.IOException("Too many entries")
+                            val target = File(dest, entry.name).canonicalFile
+                            if (!target.path.startsWith(dest.canonicalPath + File.separator)) throw java.io.IOException("Invalid path")
+                            if (entry.isDirectory) target.mkdirs()
+                            else {
+                                target.parentFile?.mkdirs()
+                                if (!target.createNewFile()) throw java.io.IOException("Duplicate")
+                                target.outputStream().use { out ->
+                                    while (true) {
+                                        val n = zip.read(buf); if (n < 0) break
+                                        total += n
+                                        if (total > 536870912L) throw java.io.IOException("Archive too large")
+                                        out.write(buf, 0, n)
+                                    }
+                                }
+                            }
+                            zip.closeEntry()
+                        }
+                    }
+                    runOnUiThread { selected.clear(); render(); toast("Extracted") }
+                } catch (e: Exception) {
+                    dest.deleteRecursively()
+                    runOnUiThread { render(); toast("Extraction failed") }
+                }
+            }.start()
+        }
+    }
     private fun details(f: File) {
         val panelView = box().apply { setPadding(dp(20), dp(12), dp(20), dp(12)) }
         panelView.addView(label(f.name, 20f, accent))
