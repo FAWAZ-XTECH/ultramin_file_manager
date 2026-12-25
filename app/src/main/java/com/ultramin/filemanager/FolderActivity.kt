@@ -122,6 +122,40 @@ class FolderActivity : Activity() {
             add("Copy") { clipboard = id; sourceParent = current(); moving = false; selected = null; render(); toast("Copied") }
             add("Cut") { clipboard = id; sourceParent = current(); moving = true; selected = null; render(); toast("Cut") }
             add("Cancel") { selected = null; render() }
+            root.addView(button("Rename / Delete / Share") {
+                val entry = try { children(current()).firstOrNull { it.id == id } } catch (e: Exception) { null }
+                if (entry != null) AlertDialog.Builder(this).setItems(arrayOf("Rename", "Delete", "Share")) { _, which ->
+                    when (which) {
+                        0 -> {
+                            val field = EditText(this).apply { setText(entry.name); selectAll() }
+                            AlertDialog.Builder(this).setTitle("Rename").setView(field)
+                                .setNegativeButton("Cancel", null).setPositiveButton("Save") { _, _ ->
+                                    val name = field.text.toString().trim()
+                                    if (name.isNotEmpty()) try {
+                                        DocumentsContract.renameDocument(contentResolver, uri(id), name)
+                                        selected = null; render()
+                                    } catch (e: Exception) { toast("Rename not supported") }
+                                }.show()
+                        }
+                        1 -> AlertDialog.Builder(this).setTitle("Delete permanently?")
+                            .setMessage(entry.name).setNegativeButton("Cancel", null)
+                            .setPositiveButton("Delete") { _, _ ->
+                                try {
+                                    if (DocumentsContract.deleteDocument(contentResolver, uri(id))) {
+                                        selected = null; render()
+                                    } else toast("Delete failed")
+                                } catch (e: Exception) { toast("Delete not supported") }
+                            }.show()
+                        2 -> if (entry.type != Document.MIME_TYPE_DIR) try {
+                            val u = uri(id)
+                            val send = Intent(Intent.ACTION_SEND).setType(entry.type)
+                                .putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            send.clipData = ClipData.newRawUri("File", u)
+                            startActivity(Intent.createChooser(send, "Share file"))
+                        } catch (e: Exception) { toast("Cannot share") }
+                    }
+                }.show()
+            })
         }
         root.addView(button("+ New folder") {
             val field = EditText(this).apply { hint = "Folder name" }
