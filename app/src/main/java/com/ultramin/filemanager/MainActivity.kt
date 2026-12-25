@@ -113,8 +113,7 @@ class MainActivity : Activity() {
             welcome.addView(action("Grant storage access") { permission() }.apply {
                 background = rounded(accent); setTextColor(bg); textSize = 16f
             }, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(24) })
-            welcome.addView(action("Choose folder instead") { startActivity(Intent(this, FolderActivity::class.java)) },
-                LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(10) })
+            // Main storage access opens the built-in file browser after permission.
             return
         }
         header.addView(action("⋮") { options() })
@@ -123,8 +122,14 @@ class MainActivity : Activity() {
             bar.addView(action("Copy") { clipboard = selected.toList(); cut = false; selected.clear(); render(); toast("Copied") })
             bar.addView(action("Cut") { clipboard = selected.toList(); cut = true; selected.clear(); render(); toast("Cut") })
             bar.addView(action("Delete") { deleteSelected() })
-            bar.addView(action("⋮") { options() })
+            bar.addView(action("Rename") { if (selected.size == 1) rename(selected.first()) else toast("Select one item") })
             bar.addView(action("×") { selected.clear(); render() })
+            val extra = box(false); root.addView(extra)
+            extra.addView(action("Share") { share(selected.toList()) })
+            extra.addView(action("Details") {
+                val f = selected.first()
+                AlertDialog.Builder(this).setTitle(f.name).setMessage(f.path + "\n" + size(f.length())).setPositiveButton("OK", null).show()
+            })
         } else {
             val nav = box(false); root.addView(nav)
             for (name in listOf("Files", "Images", "Videos", "Audio")) {
@@ -286,13 +291,18 @@ class MainActivity : Activity() {
     private fun uri(f: File): Uri = Uri.Builder().scheme("content").authority("$packageName.files")
         .appendQueryParameter("path", f.path).build()
     private fun open(f: File) {
-        try {
-            val u = uri(f)
-            val intent = Intent(Intent.ACTION_VIEW).setDataAndType(u, mime(f)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            intent.clipData = android.content.ClipData.newRawUri("File", u)
-            startActivity(intent)
+        val type = mime(f)
+        when {
+            type.startsWith("image/") || type.startsWith("video/") || type.startsWith("audio/") ||
+                type.startsWith("text/") || f.extension.lowercase(Locale.ROOT) in listOf("txt", "json", "md", "csv", "xml", "log", "html", "js", "kt", "java", "css", "yml", "yaml", "ini", "sh", "pdf") ->
+                startActivity(Intent(this, ViewerActivity::class.java).putExtra("path", f.path))
+            else -> try {
+                val u = uri(f)
+                val intent = Intent(Intent.ACTION_VIEW).setDataAndType(u, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                intent.clipData = android.content.ClipData.newRawUri("File", u)
+                startActivity(intent)
+            } catch (e: Exception) { toast("No viewer available for this file type") }
         }
-        catch (e: Exception) { toast("No app can open this file") }
     }
     private fun share(files: List<File>) {
         val actual = files.filter { it.isFile }
