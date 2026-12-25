@@ -268,7 +268,7 @@ class MainActivity : Activity() {
             runOnUiThread { if (ok && moving) clipboard = emptyList(); render(); toast(if (ok) "Done" else "Some items failed or already exist") }
         }.start()
     }
-    private fun uri(f: File): Uri = Uri.Builder().scheme("content").authority("com.ultramin.filemanager.files")
+    private fun uri(f: File): Uri = Uri.Builder().scheme("content").authority("$packageName.files")
         .appendQueryParameter("path", f.path).build()
     private fun open(f: File) {
         try { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri(f), mime(f)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
