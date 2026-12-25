@@ -99,7 +99,8 @@ class MainActivity : Activity() {
         if (dir == null) {
             root.addView(label("Storage permission required", 20f))
             root.addView(label("Allow access to browse your files.", 16f, muted))
-            root.addView(action("Grant storage access") { permission() }); return
+            root.addView(action("Grant storage access") { permission() })
+            root.addView(action("Choose folder instead") { startActivity(Intent(this, FolderActivity::class.java)) }); return
         }
         header.addView(action("⋮") { options() })
         if (selected.isNotEmpty()) {
