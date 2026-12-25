@@ -286,7 +286,12 @@ class MainActivity : Activity() {
     private fun uri(f: File): Uri = Uri.Builder().scheme("content").authority("$packageName.files")
         .appendQueryParameter("path", f.path).build()
     private fun open(f: File) {
-        try { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri(f), mime(f)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
+        try {
+            val u = uri(f)
+            val intent = Intent(Intent.ACTION_VIEW).setDataAndType(u, mime(f)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            intent.clipData = android.content.ClipData.newRawUri("File", u)
+            startActivity(intent)
+        }
         catch (e: Exception) { toast("No app can open this file") }
     }
     private fun share(files: List<File>) {
@@ -296,6 +301,9 @@ class MainActivity : Activity() {
             val intent = if (actual.size == 1) Intent(Intent.ACTION_SEND).setType(mime(actual[0])).putExtra(Intent.EXTRA_STREAM, uri(actual[0]))
             else Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(actual.map { uri(it) }))
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val clip = android.content.ClipData.newRawUri("Files", uri(actual[0]))
+            for (f in actual.drop(1)) clip.addItem(android.content.ClipData.Item(uri(f)))
+            intent.clipData = clip
             startActivity(Intent.createChooser(intent, "Share files"))
         } catch (e: Exception) { toast("Cannot share") }
     }
