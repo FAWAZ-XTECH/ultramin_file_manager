@@ -6,7 +6,7 @@ android {
     namespace = "com.ultramin.filemanager"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.ultramin.filemanager"
+        applicationId = "com.filedevicer.manager"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
