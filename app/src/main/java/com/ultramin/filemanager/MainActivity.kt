@@ -1,199 +1,292 @@
 package com.ultramin.filemanager
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
-import java.io.File
-import android.provider.DocumentsContract
 import android.view.Gravity
+import android.view.View
+import android.webkit.MimeTypeMap
 import android.widget.*
+import java.io.File
+import java.util.Locale
 
 class MainActivity : Activity() {
-    private var local: File? = null
-    private var tree: Uri? = null
-    private val folders = mutableListOf<String>()
-    private lateinit var root: LinearLayout
-    private lateinit var list: LinearLayout
     private val bg = 0xff101827.toInt()
-    private val fg = 0xfff1f5ff.toInt()
-    private val accent = 0xff27a8ff.toInt()
-    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
-
+    private val panel = 0xff1c283a.toInt()
+    private val fg = 0xfff2f5fb.toInt()
+    private val muted = 0xffa9b8cc.toInt()
+    private val accent = 0xff39b5ff.toInt()
+    private val base get() = Environment.getExternalStorageDirectory().canonicalFile
+    private var dir: File? = null
+    private var category = "Files"
+    private var grid = false
+    private var sort = "Name"
+    private var hidden = false
+    private var query = ""
+    private val selected = linkedSetOf<File>()
+    private var clipboard = emptyList<File>()
+    private var cut = false
+    private lateinit var root: LinearLayout
+    private lateinit var items: LinearLayout
+    private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
+    private fun box(vertical: Boolean = true) = LinearLayout(this).apply {
+        orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+    }
+    private fun rounded(color: Int, radius: Int = 14) = android.graphics.drawable.GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius).toFloat()
+    }
+    private fun label(s: String, size: Float, color: Int = fg) = TextView(this).apply {
+        text = s; textSize = size; setTextColor(color); gravity = Gravity.CENTER_VERTICAL
+    }
+    private fun action(s: String, click: () -> Unit) = TextView(this).apply {
+        text = s; textSize = 14f; setTextColor(fg); gravity = Gravity.CENTER
+        setPadding(dp(12), dp(10), dp(12), dp(10)); background = rounded(panel)
+        setOnClickListener { click() }
+    }
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+    private fun access() = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+        else checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == 0
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = bg
-        window.navigationBarColor = bg
-        tree = savedInstanceState?.getString("tree")?.let { Uri.parse(it) }
-            ?: getSharedPreferences("prefs", 0).getString("tree", null)?.let { Uri.parse(it) }
-        local = savedInstanceState?.getString("local")?.let { File(it) }
-        savedInstanceState?.getStringArrayList("folders")?.let { folders.addAll(it) }
+        window.statusBarColor = bg; window.navigationBarColor = bg
+        if (access()) dir = savedInstanceState?.getString("dir")?.let { safe(File(it)) } ?: base
         render()
     }
-
     override fun onSaveInstanceState(out: Bundle) {
-        super.onSaveInstanceState(out)
-        out.putString("local", local?.path)
-        out.putString("tree", tree?.toString())
-        out.putStringArrayList("folders", ArrayList(folders))
+        super.onSaveInstanceState(out); out.putString("dir", dir?.path)
     }
-
-    private fun label(s: String, size: Float, color: Int = fg) = TextView(this).apply {
-        text = s; textSize = size; setTextColor(color); setPadding(dp(16), dp(12), dp(16), dp(12))
-    }
-
-    private fun render() {
-        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg) }
-        setContentView(root)
-        root.addView(label("UltraMin", 28f, accent))
-        root.addView(Button(this).apply {
-            text = if (hasAccess()) "Browse internal storage" else "Allow storage access"
-            setOnClickListener { if (hasAccess()) openStorage() else requestStorage() }
-        })
-        if (local != null && hasAccess()) { renderLocal(); return }
-        root.addView(Button(this).apply {
-            text = "Choose folder (optional)"
-            setOnClickListener { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 10) }
-        })
-        val t = tree
-        if (t == null) {
-            root.addView(label("Allow storage access to browse internal storage.", 17f))
-            return
-        }
-        val id = folders.lastOrNull() ?: DocumentsContract.getTreeDocumentId(t)
-        root.addView(label(if (folders.isEmpty()) "Selected folder" else "Inside folder", 16f))
-        if (folders.isNotEmpty()) root.addView(Button(this).apply {
-            text = "Back to parent"
-            setOnClickListener { folders.removeAt(folders.lastIndex); render() }
-        })
-        val scroll = ScrollView(this)
-        root.addView(scroll)
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(list)
-        val uri = DocumentsContract.buildChildDocumentsUriUsingTree(t, id)
-        val cols = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE)
-        try {
-            contentResolver.query(uri, cols, null, null, null)?.use { c ->
-                while (c.moveToNext()) {
-                    val docId = c.getString(0)
-                    val name = c.getString(1) ?: "Unnamed"
-                    val isDir = c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR
-                    list.addView(label((if (isDir) "📁  " else "📄  ") + name, 17f).apply {
-                        setOnClickListener {
-                            if (isDir) { folders.add(docId); render() }
-                            else {
-                                val file = DocumentsContract.buildDocumentUriUsingTree(t, docId)
-                                try {
-                                    startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(file, cType(file))
-                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                                } catch (e: Exception) { Toast.makeText(this@MainActivity, "No app can open this file", Toast.LENGTH_SHORT).show() }
-                            }
-                        }
-                    })
-                }
-            }
-            if (list.childCount == 0) list.addView(label("Empty folder", 16f))
-        } catch (e: Exception) { list.addView(label("Cannot access folder. Choose it again.", 16f)) }
-    }
-
-    private fun hasAccess(): Boolean = if (Build.VERSION.SDK_INT >= 30) {
-        Environment.isExternalStorageManager()
-    } else {
-        checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED
-    }
-
-    private fun openStorage() {
-        local = Environment.getExternalStorageDirectory()
-        render()
-    }
-
-    private fun requestStorage() {
-        if (Build.VERSION.SDK_INT >= 30) {
-            try {
-                startActivityForResult(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                    Uri.parse("package:$packageName")), 20)
-            } catch (e: Exception) {
-                try { startActivityForResult(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION), 20) }
-                catch (ignored: Exception) { Toast.makeText(this, "Storage settings unavailable", Toast.LENGTH_SHORT).show() }
-            }
-        } else {
-            requestPermissions(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), 21)
-        }
-    }
-
     override fun onResume() {
         super.onResume()
-        if (hasAccess() && local == null) openStorage()
-        else render()
+        if (access() && dir == null) dir = base
+        if (!access()) dir = null
+        render()
     }
-
+    private fun permission() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            try { startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))) }
+            catch (e: Exception) {
+                try { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                catch (e: Exception) { toast("Storage settings unavailable") }
+            }
+        } else requestPermissions(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE,
+            android.Manifest.permission.WRITE_EXTERNAL_STORAGE), 20)
+    }
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 21 && hasAccess()) openStorage() else render()
+        if (access()) dir = base
+        render()
     }
-
-    private fun renderLocal() {
-        val dir = local ?: return
-        val base = Environment.getExternalStorageDirectory().canonicalFile
-        root.addView(label(dir.path, 14f))
-        if (dir.canonicalFile != base) root.addView(Button(this).apply {
-            text = "Back to parent"
-            setOnClickListener { local = dir.parentFile; render() }
-        })
+    private fun safe(f: File): File? = try {
+        val c = f.canonicalFile
+        if (c == base || c.path.startsWith(base.path + File.separator)) c else null
+    } catch (e: Exception) { null }
+    private fun go(f: File) {
+        val c = safe(f) ?: return
+        dir = c; category = "Files"; selected.clear(); query = ""; render()
+    }
+    private fun render() {
+        root = box().apply { setBackgroundColor(bg); setPadding(dp(14), dp(8), dp(14), dp(8)) }
+        setContentView(root)
+        val header = box(false).apply { gravity = Gravity.CENTER_VERTICAL }
+        root.addView(header)
+        header.addView(label(if (selected.isEmpty()) "UltraMin" else "${selected.size} selected", 27f, accent),
+            LinearLayout.LayoutParams(0, dp(48), 1f))
+        if (dir == null) {
+            root.addView(label("Storage permission required", 20f))
+            root.addView(label("Allow access to browse your files.", 16f, muted))
+            root.addView(action("Grant storage access") { permission() }); return
+        }
+        header.addView(action("⋮") { options() })
+        if (selected.isNotEmpty()) {
+            val bar = box(false); root.addView(bar)
+            bar.addView(action("Copy") { clipboard = selected.toList(); cut = false; selected.clear(); render(); toast("Copied") })
+            bar.addView(action("Cut") { clipboard = selected.toList(); cut = true; selected.clear(); render(); toast("Cut") })
+            bar.addView(action("Delete") { deleteSelected() })
+            bar.addView(action("×") { selected.clear(); render() })
+        } else {
+            val nav = box(false); root.addView(nav)
+            for (name in listOf("Files", "Images", "Videos", "Audio")) {
+                val v = action(name) {
+                    category = name; dir = base; query = ""; selected.clear(); render()
+                }
+                if (category == name) v.setTextColor(accent)
+                nav.addView(v, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+            val search = EditText(this).apply {
+                hint = "Search current folder"; setHintTextColor(muted); setTextColor(fg)
+                textSize = 16f; setSingleLine(true); setText(query); setSelection(length())
+                background = rounded(panel); setPadding(dp(14), 0, dp(14), 0)
+            }
+            root.addView(search, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(10) })
+            search.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { query = s.toString(); if (::items.isInitialized) populate() }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+            val bar = box(false).apply { gravity = Gravity.CENTER_VERTICAL }; root.addView(bar)
+            bar.addView(action("⌂") { go(base) })
+            if (dir != base && category == "Files") bar.addView(action("‹") { go(dir?.parentFile ?: base) })
+            bar.addView(label(if (category == "Files") (dir?.relativeTo(base)?.path?.takeUnless { it == "." } ?: "Internal storage") else category, 14f, muted).apply {
+                setPadding(dp(8), 0, 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            bar.addView(action(if (grid) "List" else "Grid") { grid = !grid; render() })
+        }
         val scroll = ScrollView(this)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        val items = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(items)
-        val children = try { dir.listFiles()?.sortedWith(compareBy<File> { !it.isDirectory }.thenBy { it.name.lowercase() }) } catch (e: Exception) { null }
-        if (children == null) { items.addView(label("Folder unavailable or restricted", 16f)); return }
-        if (children.isEmpty()) items.addView(label("Empty folder", 16f))
-        for (f in children) {
-            val safe = try { f.canonicalFile } catch (e: Exception) { continue }
-            if (!safe.path.startsWith(base.path + File.separator)) continue
-            items.addView(label((if (f.isDirectory) "📁  " else "📄  ") + f.name, 17f).apply {
-                setOnClickListener {
-                    if (safe.isDirectory) { local = safe; render() }
-                    else {
-                        val uri = Uri.Builder().scheme("content").authority("com.ultramin.filemanager.files")
-                            .appendQueryParameter("path", safe.path).build()
-                        try {
-                            val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(safe.extension.lowercase()) ?: "application/octet-stream"
-                            startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
-                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                        } catch (e: Exception) { Toast.makeText(this@MainActivity, "No app can open this file", Toast.LENGTH_SHORT).show() }
-                    }
+        items = box(); scroll.addView(items); populate()
+        val bottom = box(false); root.addView(bottom)
+        if (clipboard.isNotEmpty()) bottom.addView(action("Paste here") { paste() }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (category == "Files") bottom.addView(action("+ New folder") { newFolder() }, LinearLayout.LayoutParams(0, -2, 1f))
+    }
+    private fun mime(f: File) = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase(Locale.ROOT)) ?: "application/octet-stream"
+    private fun matches(f: File): Boolean = when (category) {
+        "Images" -> mime(f).startsWith("image/")
+        "Videos" -> mime(f).startsWith("video/")
+        "Audio" -> mime(f).startsWith("audio/")
+        else -> true
+    }
+    private fun populate() {
+        items.removeAllViews()
+        val files = try {
+            (dir?.listFiles()?.toList() ?: emptyList()).filter {
+                safe(it) != null && (hidden || !it.name.startsWith(".")) &&
+                it.name.contains(query, true) && (category == "Files" || (!it.isDirectory && matches(it)))
+            }.sortedWith(compareBy<File> { !it.isDirectory }.thenComparator { a, b ->
+                when (sort) {
+                    "Size" -> b.length().compareTo(a.length())
+                    "Modified" -> b.lastModified().compareTo(a.lastModified())
+                    else -> a.name.compareTo(b.name, true)
                 }
             })
+        } catch (e: Exception) { emptyList<File>() }
+        if (files.isEmpty()) { items.addView(label("No files to show", 16f, muted)); return }
+        var row: LinearLayout? = null
+        files.forEachIndexed { i, f ->
+            val cell = box().apply {
+                background = rounded(if (selected.contains(f)) 0xff214766.toInt() else panel)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                if (!grid) orientation = LinearLayout.HORIZONTAL
+                gravity = if (grid) Gravity.CENTER else Gravity.CENTER_VERTICAL
+                setOnClickListener {
+                    if (selected.isNotEmpty()) toggle(f)
+                    else if (f.isDirectory) go(f) else open(f)
+                }
+                setOnLongClickListener { toggle(f); true }
+            }
+            val symbol = if (f.isDirectory) "📁" else when {
+                mime(f).startsWith("image/") -> "🖼"
+                mime(f).startsWith("video/") -> "🎞"
+                mime(f).startsWith("audio/") -> "🎵"
+                else -> "📄"
+            }
+            cell.addView(label(symbol, if (grid) 34f else 28f), LinearLayout.LayoutParams(if (grid) -2 else dp(48), -2))
+            val details = box()
+            details.addView(label(f.name, 16f).apply { maxLines = if (grid) 2 else 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            details.addView(label(if (f.isDirectory) "Folder" else size(f.length()), 12f, muted))
+            cell.addView(details, LinearLayout.LayoutParams(if (grid) -1 else 0, -2, if (grid) 0f else 1f))
+            if (grid) {
+                if (i % 2 == 0) { row = box(false); items.addView(row) }
+                row!!.addView(cell, LinearLayout.LayoutParams(0, dp(116), 1f).apply { setMargins(dp(3), dp(4), dp(3), dp(4)) })
+                if (i == files.lastIndex && i % 2 == 0) row!!.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+            } else items.addView(cell, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         }
     }
-
-    private fun cType(uri: Uri) = contentResolver.getType(uri) ?: "application/octet-stream"
-
-    @Deprecated("Legacy activity result")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 10 && resultCode == RESULT_OK) {
-            val uri = data?.data ?: return
-            try {
-                contentResolver.takePersistableUriPermission(uri, data.flags and
-                    (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
-                local = null
-                tree = uri
-                folders.clear()
-                getSharedPreferences("prefs", 0).edit().putString("tree", uri.toString()).apply()
-                render()
-            } catch (e: Exception) { Toast.makeText(this, "Folder access unavailable", Toast.LENGTH_SHORT).show() }
+    private fun size(n: Long): String = when {
+        n >= 1048576 -> String.format(Locale.US, "%.1f MB", n / 1048576.0)
+        n >= 1024 -> String.format(Locale.US, "%.1f KB", n / 1024.0)
+        else -> "$n B"
+    }
+    private fun toggle(f: File) { if (!selected.remove(f)) selected.add(f); render() }
+    private fun options() {
+        val opts = arrayOf("Sort by", if (hidden) "Hide hidden files" else "Show hidden files", "Rename selected", "Share selected")
+        AlertDialog.Builder(this).setTitle("Options").setItems(opts) { _, i ->
+            when (i) {
+                0 -> AlertDialog.Builder(this).setTitle("Sort by").setItems(arrayOf("Name", "Size", "Modified")) { _, n ->
+                    sort = arrayOf("Name", "Size", "Modified")[n]; render()
+                }.show()
+                1 -> { hidden = !hidden; render() }
+                2 -> if (selected.size == 1) rename(selected.first()) else toast("Long press one item first")
+                3 -> if (selected.isNotEmpty()) share(selected.toList()) else toast("Select files first")
+            }
+        }.show()
+    }
+    private fun input(title: String, initial: String, done: (String) -> Unit) {
+        val field = EditText(this).apply { setSingleLine(); setText(initial); selectAll() }
+        AlertDialog.Builder(this).setTitle(title).setView(field).setNegativeButton("Cancel", null)
+            .setPositiveButton("OK") { _, _ ->
+                val name = field.text.toString().trim()
+                if (name.isBlank() || name == "." || name == ".." || name.contains('/') || name.contains('\\')) toast("Invalid name")
+                else done(name)
+            }.show()
+    }
+    private fun newFolder() {
+        val d = dir ?: return
+        input("New folder", "") { name ->
+            val f = File(d, name)
+            if (safe(f) != null && f.mkdir()) { render(); toast("Folder created") } else toast("Cannot create folder")
         }
     }
-
+    private fun rename(f: File) {
+        input("Rename", f.name) { name ->
+            val dest = File(f.parentFile, name)
+            if (safe(dest) != null && !dest.exists() && f.renameTo(dest)) { selected.clear(); render() }
+            else toast("Cannot rename")
+        }
+    }
+    private fun deleteSelected() {
+        val files = selected.toList()
+        AlertDialog.Builder(this).setTitle("Delete permanently?")
+            .setMessage("Delete ${files.size} selected items? Folder contents will also be deleted.")
+            .setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ ->
+                Thread {
+                    val ok = files.all { safe(it) != null && try { it.deleteRecursively() } catch (e: Exception) { false } }
+                    runOnUiThread { selected.clear(); render(); toast(if (ok) "Deleted" else "Some items could not be deleted") }
+                }.start()
+            }.show()
+    }
+    private fun paste() {
+        val d = dir ?: return
+        val files = clipboard.toList(); val moving = cut
+        Thread {
+            var ok = true
+            for (f in files) {
+                val dest = File(d, f.name)
+                try {
+                    val source = safe(f); val target = safe(dest)
+                    if (source == null || target == null || target.exists() || target.path.startsWith(source.path + File.separator) || source == target) { ok = false; continue }
+                    if (moving) { if (!source.renameTo(target)) ok = false }
+                    else if (!source.copyRecursively(target, overwrite = false)) ok = false
+                } catch (e: Exception) { ok = false }
+            }
+            runOnUiThread { if (ok && moving) clipboard = emptyList(); render(); toast(if (ok) "Done" else "Some items failed or already exist") }
+        }.start()
+    }
+    private fun uri(f: File): Uri = Uri.Builder().scheme("content").authority("com.ultramin.filemanager.files")
+        .appendQueryParameter("path", f.path).build()
+    private fun open(f: File) {
+        try { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri(f), mime(f)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
+        catch (e: Exception) { toast("No app can open this file") }
+    }
+    private fun share(files: List<File>) {
+        val actual = files.filter { it.isFile }
+        if (actual.isEmpty()) { toast("Select a file"); return }
+        try {
+            val intent = if (actual.size == 1) Intent(Intent.ACTION_SEND).setType(mime(actual[0])).putExtra(Intent.EXTRA_STREAM, uri(actual[0]))
+            else Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(actual.map { uri(it) }))
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            startActivity(Intent.createChooser(intent, "Share files"))
+        } catch (e: Exception) { toast("Cannot share") }
+    }
     @Deprecated("Legacy back")
     override fun onBackPressed() {
-        if (local != null && local?.canonicalFile != Environment.getExternalStorageDirectory().canonicalFile) { local = local?.parentFile; render() }
-        else if (folders.isNotEmpty()) { folders.removeAt(folders.lastIndex); render() }
+        if (selected.isNotEmpty()) { selected.clear(); render() }
+        else if (category != "Files") { category = "Files"; render() }
+        else if (dir != null && dir != base) go(dir?.parentFile ?: base)
         else super.onBackPressed()
     }
 }
