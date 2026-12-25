@@ -118,18 +118,29 @@ class MainActivity : Activity() {
         }
         header.addView(action("⋮") { options() })
         if (selected.isNotEmpty()) {
-            val bar = box(false); root.addView(bar)
-            bar.addView(action("Copy") { clipboard = selected.toList(); cut = false; selected.clear(); render(); toast("Copied") })
-            bar.addView(action("Cut") { clipboard = selected.toList(); cut = true; selected.clear(); render(); toast("Cut") })
-            bar.addView(action("Delete") { deleteSelected() })
-            bar.addView(action("Rename") { if (selected.size == 1) rename(selected.first()) else toast("Select one item") })
-            bar.addView(action("×") { selected.clear(); render() })
-            val extra = box(false); root.addView(extra)
-            extra.addView(action("Share") { share(selected.toList()) })
-            extra.addView(action("Details") {
-                val f = selected.first()
-                AlertDialog.Builder(this).setTitle(f.name).setMessage(f.path + "\n" + size(f.length())).setPositiveButton("OK", null).show()
-            })
+            val bar = box(false).apply { gravity = Gravity.CENTER_VERTICAL }
+            root.addView(bar, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
+            bar.addView(label("${selected.size} selected", 16f, accent), LinearLayout.LayoutParams(0, -1, 1f))
+            bar.addView(action("✕") { selected.clear(); render() })
+            val actions = box().apply { background = rounded(panel, 18); setPadding(dp(8), dp(8), dp(8), dp(8)) }
+            root.addView(actions, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+            fun actionRow(vararg entries: Pair<String, () -> Unit>) {
+                val row = box(false); actions.addView(row)
+                for ((name, run) in entries) {
+                    val cell = action(name, run).apply { textSize = 14f; background = rounded(0xff26364c.toInt(), 12) }
+                    row.addView(cell, LinearLayout.LayoutParams(0, dp(46), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+                }
+            }
+            actionRow(
+                "Copy" to { clipboard = selected.toList(); cut = false; selected.clear(); render(); toast("Copied") },
+                "Cut" to { clipboard = selected.toList(); cut = true; selected.clear(); render(); toast("Cut") },
+                "Share" to { share(selected.toList()) }
+            )
+            actionRow(
+                "Rename" to { if (selected.size == 1) rename(selected.first()) else toast("Select one item") },
+                "Delete" to { deleteSelected() },
+                "Details" to { details(selected.first()) }
+            )
         } else {
             val nav = box(false); root.addView(nav)
             for (name in listOf("Files", "Images", "Videos", "Audio")) {
@@ -162,7 +173,7 @@ class MainActivity : Activity() {
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         items = box(); scroll.addView(items); populate()
         val bottom = box(false); root.addView(bottom)
-        if (clipboard.isNotEmpty()) bottom.addView(action("Paste here") { paste() }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (clipboard.isNotEmpty()) bottom.addView(action("Paste here") { paste() }.apply { background = rounded(accent); setTextColor(bg) }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), dp(4), dp(3), dp(4)) })
         if (category == "Files") bottom.addView(action("+ New folder") { newFolder() }, LinearLayout.LayoutParams(0, -2, 1f))
     }
     private fun mime(f: File) = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase(Locale.ROOT)) ?: "application/octet-stream"
@@ -224,6 +235,16 @@ class MainActivity : Activity() {
         else -> "$n B"
     }
     private fun toggle(f: File) { if (!selected.remove(f)) selected.add(f); render() }
+    private fun details(f: File) {
+        val panelView = box().apply { setPadding(dp(20), dp(12), dp(20), dp(12)) }
+        panelView.addView(label(f.name, 20f, accent))
+        val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(f.lastModified()))
+        for ((key, value) in listOf("Type" to (if (f.isDirectory) "Folder" else mime(f)), "Size" to (if (f.isDirectory) "—" else size(f.length())), "Modified" to date, "Location" to f.parent.orEmpty())) {
+            panelView.addView(label(key, 13f, muted).apply { setPadding(0, dp(10), 0, dp(2)) })
+            panelView.addView(label(value, 16f))
+        }
+        AlertDialog.Builder(this).setTitle("File details").setView(panelView).setPositiveButton("Done", null).show()
+    }
     private fun options() {
         val opts = arrayOf("Sort by", if (hidden) "Hide hidden files" else "Show hidden files", "Rename selected", "Share selected")
         AlertDialog.Builder(this).setTitle("Options").setItems(opts) { _, i ->
