@@ -246,15 +246,30 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("File details").setView(panelView).setPositiveButton("Done", null).show()
     }
     private fun options() {
-        val opts = arrayOf("Sort by", if (hidden) "Hide hidden files" else "Show hidden files", "Rename selected", "Share selected")
+        val opts = arrayOf("Sort by", if (hidden) "Hide hidden files" else "Show hidden files", "New text file", "Storage info")
         AlertDialog.Builder(this).setTitle("Options").setItems(opts) { _, i ->
             when (i) {
                 0 -> AlertDialog.Builder(this).setTitle("Sort by").setItems(arrayOf("Name", "Size", "Modified")) { _, n ->
                     sort = arrayOf("Name", "Size", "Modified")[n]; render()
                 }.show()
                 1 -> { hidden = !hidden; render() }
-                2 -> if (selected.size == 1) rename(selected.first()) else toast("Long press one item first")
-                3 -> if (selected.isNotEmpty()) share(selected.toList()) else toast("Select files first")
+                2 -> {
+                    val d = dir
+                    if (d != null && category == "Files") input("New text file", "Note.txt") { name ->
+                        val file = File(d, name)
+                        try {
+                            if (safe(file) != null && file.createNewFile()) { render(); toast("File created") }
+                            else toast("File already exists or cannot create")
+                        } catch (e: Exception) { toast("Cannot create file") }
+                    } else toast("Open a folder first")
+                }
+                3 -> {
+                    val total = base.totalSpace
+                    val free = base.usableSpace
+                    AlertDialog.Builder(this).setTitle("Internal storage")
+                        .setMessage("Total: ${size(total)}\nAvailable: ${size(free)}\nUsed: ${size(total - free)}")
+                        .setPositiveButton("Done", null).show()
+                }
             }
         }.show()
     }
