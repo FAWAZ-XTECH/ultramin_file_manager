@@ -107,6 +107,7 @@ class MainActivity : Activity() {
             bar.addView(action("Copy") { clipboard = selected.toList(); cut = false; selected.clear(); render(); toast("Copied") })
             bar.addView(action("Cut") { clipboard = selected.toList(); cut = true; selected.clear(); render(); toast("Cut") })
             bar.addView(action("Delete") { deleteSelected() })
+            bar.addView(action("⋮") { options() })
             bar.addView(action("×") { selected.clear(); render() })
         } else {
             val nav = box(false); root.addView(nav)
